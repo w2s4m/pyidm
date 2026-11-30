@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - idm.py
+      - pyidm_gui.py
+      - icon.ico
       - requirements.txt
       - .github/workflows/build-exe.yml
 
@@ -33,14 +35,35 @@ jobs:
           Copy-Item "$($root.FullName)\bin\ffmpeg.exe" bin\ffmpeg.exe
           Copy-Item "$($root.FullName)\LICENSE.txt" bin\FFMPEG-LICENSE.txt
           bin\ffmpeg.exe -version | Select-Object -First 3
-      - name: Build pyidm.exe
-        run: python -m PyInstaller --onefile --noconsole --name pyidm --collect-all yt_dlp --add-binary "bin\ffmpeg.exe;bin" --add-data "bin\FFMPEG-LICENSE.txt;bin" idm.py
+      - name: Build pyidm.exe (desktop window app)
+        run: python -m PyInstaller --onefile --windowed --name pyidm --icon icon.ico --collect-all yt_dlp --add-binary "bin\ffmpeg.exe;bin" --add-data "bin\FFMPEG-LICENSE.txt;bin" --add-data "icon.ico;." pyidm_gui.py
       - name: Check the exe finds yt-dlp and ffmpeg inside itself
         shell: pwsh
         run: |
           Start-Process -FilePath dist\pyidm.exe -ArgumentList "tools","--out","tools.txt" -Wait -NoNewWindow
           Get-Content tools.txt
           if ((Get-Content tools.txt -Raw) -match "MISSING") { throw "yt-dlp or ffmpeg missing in exe" }
+      - name: Launch the window and take a screenshot
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\pyidm.exe -PassThru
+          Start-Sleep -Seconds 10
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("window.png")
+          $p.Refresh()
+          if ($p.HasExited) { if (Test-Path "$env:LOCALAPPDATA\PyIDM\error.log") { Get-Content "$env:LOCALAPPDATA\PyIDM\error.log" }; throw "pyidm.exe closed right after start" }
+          Write-Host "Window title: $($p.MainWindowTitle)"
+          if (-not $p.MainWindowTitle) { throw "pyidm.exe is running but has no window" }
+          Stop-Process -Id $p.Id -Force
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-screenshot
+          path: window.png
       - name: Upload exe as artifact
         uses: actions/upload-artifact@v4
         with:
