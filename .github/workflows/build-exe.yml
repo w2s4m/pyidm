@@ -53,11 +53,12 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("window.png")
-          $p.Refresh()
-          if ($p.HasExited) { if (Test-Path "$env:LOCALAPPDATA\PyIDM\error.log") { Get-Content "$env:LOCALAPPDATA\PyIDM\error.log" }; throw "pyidm.exe closed right after start" }
-          Write-Host "Window title: $($p.MainWindowTitle)"
-          if (-not $p.MainWindowTitle) { throw "pyidm.exe is running but has no window" }
-          Stop-Process -Id $p.Id -Force
+          $procs = @(Get-Process pyidm -ErrorAction SilentlyContinue)
+          if ($procs.Count -eq 0) { if (Test-Path "$env:LOCALAPPDATA\PyIDM\error.log") { Get-Content "$env:LOCALAPPDATA\PyIDM\error.log" }; throw "pyidm.exe closed right after start" }
+          $titles = @($procs | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle })
+          Write-Host "Window titles: $titles"
+          $procs | Stop-Process -Force
+          if ($titles.Count -eq 0) { throw "pyidm.exe is running but has no window" }
       - name: Upload screenshot
         if: always()
         uses: actions/upload-artifact@v4
