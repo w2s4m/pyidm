@@ -1,0 +1,37 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - idm.py
+      - .github/workflows/build-exe.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+      - name: Build pyidm.exe
+        run: python -m PyInstaller --onefile --noconsole --name pyidm idm.py
+      - name: Upload exe as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pyidm-windows
+          path: dist/pyidm.exe
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release create "exe-build-$env:GITHUB_RUN_NUMBER" dist/pyidm.exe --title "PyIDM Windows exe (build $env:GITHUB_RUN_NUMBER)" --notes "Automatic PyInstaller build of idm.py. Download pyidm.exe below." --latest
