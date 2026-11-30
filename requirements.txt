@@ -1,1 +1,2 @@
 yt-dlp
+PySide6-Essentials

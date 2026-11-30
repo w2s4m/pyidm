@@ -20,3 +20,7 @@ The Windows exe built by GitHub Actions bundles the programs below. They keep th
 - Do not swap in a GPL build (for example BtbN's `win64-gpl`) in a build you distribute unless you are ready to license the distributed exe under the GPL.
 
 This file is a summary, not legal advice.
+
+## Qt for Python (PySide6-Essentials)
+
+The desktop window uses PySide6 / Qt 6, licensed under LGPL v3 (https://www.qt.io/qt-licensing). Qt is shipped as separate shared libraries inside the exe and is used unmodified. Source code: https://code.qt.io

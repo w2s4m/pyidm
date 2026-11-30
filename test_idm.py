@@ -217,4 +217,15 @@ class Ext(unittest.TestCase):
         d.path = outside; d.status = "completed"; m.remove(d.id, delete_files=True); self.assertTrue(os.path.exists(outside))
         open(os.path.join(dl, ".idm_state"), "w").write(os.path.join(self.dir, "x.idm") + "\n")
         self.assertEqual(len(idm.Manager(dl, 3).items), 0)
+
+
+class GuiSmoke(unittest.TestCase):
+    def test_window_opens(self):
+        try: from PySide6 import QtWidgets
+        except ImportError: self.skipTest("PySide6 not installed")
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import pyidm_gui
+        app, w, _ = pyidm_gui.run_gui()
+        self.assertTrue(w.isVisible()); self.assertIn("PyIDM", w.windowTitle()); w.close()
+
 if __name__ == "__main__": unittest.main(verbosity=2)
