@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - idm.py
+      - requirements.txt
       - .github/workflows/build-exe.yml
 
 permissions:
@@ -20,10 +21,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install PyInstaller
-        run: pip install pyinstaller
+      - name: Install PyInstaller and yt-dlp
+        run: pip install pyinstaller -r requirements.txt
+      - name: Download ffmpeg (LGPL build, no GPL parts)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-src
+          $root = Get-ChildItem ffmpeg-src -Directory | Select-Object -First 1
+          Copy-Item "$($root.FullName)\bin\ffmpeg.exe" bin\ffmpeg.exe
+          Copy-Item "$($root.FullName)\LICENSE.txt" bin\FFMPEG-LICENSE.txt
+          bin\ffmpeg.exe -version | Select-Object -First 3
       - name: Build pyidm.exe
-        run: python -m PyInstaller --onefile --noconsole --name pyidm idm.py
+        run: python -m PyInstaller --onefile --noconsole --name pyidm --collect-all yt_dlp --add-binary "bin\ffmpeg.exe;bin" --add-data "bin\FFMPEG-LICENSE.txt;bin" idm.py
+      - name: Check the exe finds yt-dlp and ffmpeg inside itself
+        shell: pwsh
+        run: |
+          Start-Process -FilePath dist\pyidm.exe -ArgumentList "tools","--out","tools.txt" -Wait -NoNewWindow
+          Get-Content tools.txt
+          if ((Get-Content tools.txt -Raw) -match "MISSING") { throw "yt-dlp or ffmpeg missing in exe" }
       - name: Upload exe as artifact
         uses: actions/upload-artifact@v4
         with:
@@ -34,4 +51,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "exe-build-$env:GITHUB_RUN_NUMBER" dist/pyidm.exe --title "PyIDM Windows exe (build $env:GITHUB_RUN_NUMBER)" --notes "Automatic PyInstaller build of idm.py. Download pyidm.exe below." --latest
+          gh release create "exe-build-$env:GITHUB_RUN_NUMBER" dist/pyidm.exe --title "PyIDM Windows exe (build $env:GITHUB_RUN_NUMBER)" --notes "Automatic PyInstaller build of idm.py with yt-dlp and an LGPL ffmpeg build bundled inside. See THIRD_PARTY_NOTICES.md for licenses." --latest
