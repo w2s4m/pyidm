@@ -23,9 +23,11 @@ python idm.py extension pyidm-extension -> بيكتب إضافة كروم (chrom
 python idm.py get URL -n 8 -o DIR       -> سطر أوامر
 ```
 
-فيديو (يوتيوب...): `pip install yt-dlp` (و `ffmpeg` للدمج)
+فيديو (يوتيوب...): `pip install -r requirements.txt` (بيثبت yt-dlp)، وكمان لازم `ffmpeg` على جهازك للدمج (صوت + صورة). `python idm.py tools` بيفحص إذا لقاهم.
 
-ملف exe على ويندوز: `pip install pyinstaller` ثم `python -m PyInstaller --onefile --noconsole --name pyidm idm.py` (الناتج `dist\pyidm.exe`)
+**نسخة الـ exe على ويندوز فيها yt-dlp و ffmpeg جاهزين جواها**، ما بتحتاج تثبت شي. (حجم الملف أكبر بسبب ffmpeg.)
+
+ملف exe على ويندوز: بينبني تلقائياً على GitHub Actions (Releases). وإذا بدك تبنيه بإيدك، شوف الأوامر بـ `.github/workflows/build-exe.yml` (بيحمل ffmpeg بنسخة LGPL وبيحطه بمجلد `bin`، وبعدين `python -m PyInstaller --onefile --noconsole --name pyidm --collect-all yt_dlp --add-binary "bin\ffmpeg.exe;bin" idm.py`).
 
 اختبارات (20 اختبار): `pip install pyftpdlib` ثم `python test_idm.py`
 
@@ -44,4 +46,10 @@ python idm.py get URL -n 8 -o DIR       -> سطر أوامر
 
 ## الرخصة
 
-MIT - انظر [LICENSE](LICENSE).
+كود PyIDM: MIT - انظر [LICENSE](LICENSE).
+
+المكونات الخارجية (لها رخصها الخاصة، التفاصيل بـ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
+
+- **yt-dlp**: Unlicense (public domain). بيتحمل كحزمة بايثون من PyPI وبيتضمن جوا الـ exe.
+- **ffmpeg**: بنستخدم نسخة **LGPL v3** (من BtbN/FFmpeg-Builds، بدون مكتبات GPL مثل x264/x265) وما بنضمّن نسخة GPL عشان رخصة المشروع تضل MIT. ملف الـ ffmpeg بينشغل كبرنامج منفصل (مو مدموج بالكود)، وبتقدر تبدله بنسختك: حطها بمجلد `bin` جنب `idm.py`، أو على PATH. ملاحظة: نسخة LGPL ما فيها ترميز H.264 بـ libx264، بس الدمج ونسخ الصوت/الصورة من يوتيوب بيشتغلوا عادي.
+- لو بتوزع الـ exe لغيرك، خلي ملف THIRD_PARTY_NOTICES.md معه.

@@ -120,9 +120,20 @@ class Ext(unittest.TestCase):
         time.sleep(1.5); self.assertEqual(d.status, "queued")
         self.assertEqual(wait(d, ("completed", "error")), "completed", d.error); s.shutdown()
     def test_video_mode_yt_dlp(self):
-        if not shutil.which("yt-dlp"): self.skipTest("yt-dlp missing")
+        import importlib.util
+        if not (shutil.which("yt-dlp") or importlib.util.find_spec("yt_dlp")): self.skipTest("yt-dlp missing")
         s, u = srv(S); m = idm.Manager(self.dir, 3); d = m.add(u + ".bin", mode="video")
         self.assertEqual(wait(d, ("completed", "error"), 60), "completed", d.error); self.assertGreater(os.path.getsize(d.path), 1000000); s.shutdown()
+
+    def test_find_tool_bundled_first(self):
+        import stat
+        b = os.path.join(os.path.dirname(os.path.abspath(idm.__file__)), "bin"); made = not os.path.isdir(b); os.makedirs(b, exist_ok=True)
+        f = os.path.join(b, "fakeffx"); open(f, "w").write("x")
+        try: self.assertEqual(idm.find_tool("fakeffx"), f)
+        finally:
+            os.remove(f)
+            if made: os.rmdir(b)
+        self.assertIsNone(idm.find_tool("definitely-not-a-tool-xyz"))
 
     # ---- security
     def start_api(self):

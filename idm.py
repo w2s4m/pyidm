@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""PyIDM v3 - Internet Download Manager (single file, Python 3.8+, no dependencies).
+"""PyIDM v3 - Internet Download Manager (single file, Python 3.8+; video downloads use yt-dlp + ffmpeg, bundled in the Windows exe).
 Segmented multi-connection downloads, pause/resume (survives restart), queue, speed limit, retries,
 ftp://, HLS .m3u8, video sites via yt-dlp, scheduler, web UI (Arabic), Chrome extension, app window.
 Local API is protected: per-install token, Host/Origin checks, no wildcard CORS, paths confined to the download dir.
   python3 idm.py serve [--port 8765] [--dir ~/Downloads]   # UI at http://127.0.0.1:8765
   python3 idm.py app                                         # UI in a Chrome/Edge app window
   python3 idm.py extension DIR [--port 8765]                 # writes the Chrome extension (with token config)
+  python3 idm.py tools                                       # shows which yt-dlp / ffmpeg are used
   python3 idm.py get URL [-n 8] [-o DIR]                     # command line
 """
 import os, sys, re, json, time, secrets, hmac, threading, argparse, uuid, shutil
@@ -313,15 +314,74 @@ class HLSDownload(StreamDownload):
         if not self.size and getattr(self, "total", 0): v["note"] = "%d/%d segments" % (getattr(self, "nseg", 0), self.total)
         return v
 
+def tool_dirs():
+    """Folders searched for bundled helper programs (ffmpeg): the PyInstaller bundle, the exe/script folder, their bin/."""
+    out = []
+    if getattr(sys, "frozen", False):
+        if getattr(sys, "_MEIPASS", None): out += [os.path.join(sys._MEIPASS, "bin"), sys._MEIPASS]
+        base = os.path.dirname(sys.executable)
+    else:
+        base = os.path.dirname(os.path.abspath(__file__))
+    return out + [os.path.join(base, "bin"), base]
+
+def find_tool(name):
+    """Bundled copy first (so the exe works with nothing installed), then PATH."""
+    for d in tool_dirs():
+        for n in (name + ".exe", name):
+            p = os.path.join(d, n)
+            if os.path.isfile(p): return p
+    return shutil.which(name)
+
+def ffmpeg_dir():
+    p = find_tool("ffmpeg")
+    return os.path.dirname(p) if p else None
+
+class _Stop(Exception): pass
+
 class VideoDownload(StreamDownload):
-    """Video sites (YouTube, Vimeo, ...) through yt-dlp (pip install yt-dlp; ffmpeg for merging)."""
+    """Video sites (YouTube, Vimeo, ...) through yt-dlp. Uses the yt_dlp Python package (bundled in the exe,
+    or pip install yt-dlp), else a yt-dlp program on PATH. ffmpeg (for merging) is bundled in the exe or taken from PATH."""
     def work(self):
-        import subprocess
+        try: import yt_dlp
+        except ImportError: yt_dlp = None
+        if yt_dlp: return self.work_api(yt_dlp)
         exe = shutil.which("yt-dlp") or shutil.which("yt-dlp.exe")
         if not exe: raise RuntimeError("yt-dlp not installed: run  pip install yt-dlp")
+        return self.work_proc(exe)
+
+    def work_api(self, yt_dlp):
+        self.name = "(video) " + self.url
+        def hook(d):
+            if self.stop.is_set(): raise _Stop()
+            if d.get("status") == "downloading":
+                self.done = int(d.get("downloaded_bytes") or 0)
+                self.size = int(d.get("total_bytes") or d.get("total_bytes_estimate") or 0) or None
+                self.speed = d.get("speed") or 0
+        opts = {"outtmpl": os.path.join(self.dir, "%(title).150B [%(id)s].%(ext)s"), "noplaylist": True,
+                "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook], "logger": None}
+        fd = ffmpeg_dir()
+        if fd: opts["ffmpeg_location"] = fd
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(self.url, download=True)
+        except _Stop: return
+        except Exception as e:
+            if self.stop.is_set(): return
+            self.error = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).replace("ERROR: ", "")[:300]; return
+        if self.stop.is_set(): return
+        rd = (info.get("requested_downloads") or [{}])[0]
+        p = rd.get("filepath") or info.get("filepath")
+        if p and within(self.dir, p) and os.path.exists(p):
+            self.path = p; self.name = os.path.basename(p); self.size = os.path.getsize(p); self.done = self.size
+
+    def work_proc(self, exe):
+        import subprocess
         cmd = [exe, "--newline", "--no-playlist", "-o", os.path.join(self.dir, "%(title).150B [%(id)s].%(ext)s"),
                "--print", "after_move:filepath", "--progress", "--progress-template",
-               "PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s", "--", self.url]
+               "PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s"]
+        fd = ffmpeg_dir()
+        if fd: cmd += ["--ffmpeg-location", fd]
+        cmd += ["--", self.url]
         self.name = "(video) " + self.url
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         errs = []
@@ -553,7 +613,15 @@ def main():
     x = sp.add_parser("extension"); x.add_argument("dir", nargs="?", default="pyidm-extension"); x.add_argument("--port", type=int, default=8765)
     p2 = sp.add_parser("app"); p2.add_argument("--port", type=int, default=8765); p2.add_argument("--dir", default=os.path.expanduser("~/Downloads"))
     g = sp.add_parser("get"); g.add_argument("url"); g.add_argument("-n", type=int, default=8); g.add_argument("-o", default=".")
+    t = sp.add_parser("tools", help="show which yt-dlp / ffmpeg PyIDM will use"); t.add_argument("--out", help="write the report to a file")
     a = ap.parse_args()
+    if a.cmd == "tools":
+        try: import yt_dlp; y = "yt-dlp %s (python package)" % yt_dlp.version.__version__
+        except ImportError: p = shutil.which("yt-dlp"); y = "yt-dlp program: %s" % p if p else "yt-dlp: MISSING (pip install yt-dlp)"
+        f = find_tool("ffmpeg"); rep = "%s\nffmpeg: %s\n" % (y, f or "MISSING (install ffmpeg)")
+        if a.out: open(a.out, "w", encoding="utf-8").write(rep)
+        else: print(rep, end="")
+        sys.exit(0 if "MISSING" not in rep else 1)
     if a.cmd == "serve":
         m = Manager(a.dir, a.max_active); srv = serve(m, a.port, a.host)
         print("PyIDM running: http://%s:%d  (downloads -> %s)" % (a.host, a.port, a.dir))
